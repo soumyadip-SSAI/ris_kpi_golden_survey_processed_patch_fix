@@ -124,14 +124,17 @@ Some surveys' Silver folder, or their WFM survey, is filed under a different UPC
 zone,phase,cycle,upc,silver_upc_folder,wfm_upc
 B,1,1,N/02017/04002/RJ,N_02017_04002_RJ_N_02017_04003_GJ,N/02017/04001/GJ
 B,1,2,N/02017/04002/RJ,N_02017_04002_RJ_N_02017_04003_GJ,N/02017/04001/GJ
+A,1,1,N/05012/04004/PB,,N/05012/04001/PB
 ```
+
+The last row is a WFM-only alias: the Silver data is in the survey's own folder (`silver_upc_folder` is empty), and only `survey_id` comes from another WFM UPC.
 
 | | Comes from (the alias above) |
 |---|---|
 | Silver | `Silver/Zone=B/Phase=1/Cycle=1/UPC=N_02017_04002_RJ_N_02017_04003_GJ/`. The `upc` of every row read there is set to `N/02017/04002/RJ`, whatever the files hold. |
 | `upc`, `upc_id`, UPC lengths | `N/02017/04002/RJ` in `master_upc_project`, as for any survey. |
 | `survey_id` | The `wfm_survey_schedule` row of `N/02017/04001/GJ` + phase + cycle that is `Survey Final Approved`. `N/02017/04002/RJ`'s own WFM row, if any, is not used. |
-| Status (open / close) | `udm_defect_reference` rows filed under any name of the survey count as `N/02017/04002/RJ`. The names are: the upc, the wfm_upc, the Silver folder name, and the upc values found in its Silver files. |
+| Status (open / close) | `udm_defect_reference` rows filed under a Silver-side name of the survey count as `N/02017/04002/RJ`. Those names are the upc, the Silver folder name, and the upc values found in its Silver files. The `wfm_upc` is **not** used here: the references come from the Silver data, and the WFM UPC can be another real project. |
 | Output, logs, `db_push` | `Gold/.../Zone=B/Phase=1/Cycle=1/UPC=N_02017_04002_RJ/`, `logs/N_02017_04002_RJ_P1_C1_B/` |
 
 An empty `silver_upc_folder` or `wfm_upc` means the usual one. Every alias is logged at the start of the run, along with the `upc` values that were replaced in the Silver files.

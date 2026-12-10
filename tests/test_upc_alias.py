@@ -77,8 +77,7 @@ def test_survey_id_empty_when_the_wfm_upc_is_not_approved(aliased):
     assert out[(out["_upc"] == RJ) & (out["_cycle"] == "1")].empty   # RJ's own id is not used
 
 
-@pytest.mark.parametrize("ref_upc", [GJ_WFM, RJ, "N_02017_04002_RJ_N_02017_04003_GJ",
-                                     "N/02017/04002/RJ_N/02017/04003/GJ"])
+@pytest.mark.parametrize("ref_upc", [RJ, "N_02017_04002_RJ_N_02017_04003_GJ", "N/02017/04002/RJ_N/02017/04003/GJ"])
 def test_status_matches_references_filed_under_any_name(aliased, ref_upc):
     silver = load_silver(aliased, "master_roughness_parent", scope=SURVEY)
     ref = pd.DataFrame({"id": ["r7"], "defect_collection": ["roughness_parent"], "defect_id": ["d7"],
@@ -96,3 +95,33 @@ def test_other_upcs_untouched(aliased):
     cases = case_status(pd.DataFrame({"defect_reference_id": ["r7"], "current_status": ["CLOSED"]}))
     out = add_status(silver, "roughness_parent", ref, cases, silver_key="defect_id")
     assert out["final_status"].tolist() == ["Open"]   # another UPC's reference does not match
+
+
+def test_status_does_not_use_the_wfm_upc(aliased):
+    """The WFM upc can be another real project: its references must not count as the survey's."""
+    silver = load_silver(aliased, "master_roughness_parent", scope=SURVEY)
+    ref = pd.DataFrame({"id": ["r7"], "defect_collection": ["roughness_parent"], "defect_id": ["d7"],
+                        "upc": [GJ_WFM]})
+    cases = case_status(pd.DataFrame({"defect_reference_id": ["r7"], "current_status": ["CLOSED"]}))
+    out = add_status(silver, "roughness_parent", ref, cases, silver_key="defect_id")
+    assert out["final_status"].tolist() == ["Open", "Open"]
+
+
+def test_wfm_only_alias(tmp_path, monkeypatch):
+    """Silver under the survey's own upc (silver_upc_folder empty), only survey_id from another WFM upc."""
+    path = tmp_path / "upc_aliases.csv"
+    path.write_text("zone,phase,cycle,upc,silver_upc_folder,wfm_upc\nA,1,1,N/05012/04004/PB,,N/05012/04001/PB\n"
+                    "A,1,2,N/05012/04004/PB,,N/05012/02006/PB\n")
+    monkeypatch.setattr(config, "UPC_ALIAS_FILE", path)
+    folder = tmp_path / "silver/Zone=A/Phase=1/Cycle=1/UPC=N_05012_04004_PB"
+    folder.mkdir(parents=True)
+    (folder / "master_pothole.csv").write_text("id,upc,phase,cycle,detected_on\n1,N/05012/04004/PB,1,1,2026-01-01\n")
+    one = {"Zone": "A", "Phase": "1", "Cycle": "1", "UPC": "N/05012/04004/PB"}
+    assert load_silver(tmp_path / "silver", "master_pothole", scope=one)["upc"].tolist() == ["N/05012/04004/PB"]
+    assert upc_alias.name_map() == {}
+    wfm = pd.DataFrame({"id": ["w1", "w2", "own2"], "upc": ["N/05012/04001/PB", "N/05012/02006/PB", "N/05012/04004/PB"],
+                        "survey_phase": ["1", "1", "1"], "survey_cycle": ["1", "2", "2"],
+                        "current_status": ["Survey Final Approved"] * 3})
+    out = survey_id_lookup(wfm)
+    got = {(u, c): s for u, c, s in zip(out["_upc"], out["_cycle"], out["survey_id"])}
+    assert got[("N/05012/04004/PB", "1")] == "w1" and got[("N/05012/04004/PB", "2")] == "w2"

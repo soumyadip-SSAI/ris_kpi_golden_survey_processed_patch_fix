@@ -10,9 +10,11 @@ The survey is listed in upc_to_run.csv under `upc` (N/02017/04002/RJ,1,1,B). The
               and the output folder carry `upc`
   upc_id      master_upc_project.id of `upc` (as for any survey)
   survey_id   wfm_survey_schedule.id of `wfm_upc` + phase + cycle, 'Survey Final Approved' (instead of `upc`'s)
-  status      udm_defect_reference rows filed under any name of the survey (upc, wfm_upc, the silver folder name and
-              the upc values found in its silver files) count as `upc` when the statuses are matched
-Empty silver_upc_folder / wfm_upc = the usual one (same as upc).
+  status      udm_defect_reference rows filed under a silver-side name of the survey (upc, the silver folder name and
+              the upc values found in its silver files) count as `upc` when the statuses are matched. wfm_upc is not
+              used here: the references come from the silver data, and wfm_upc can be another real project
+Empty silver_upc_folder / wfm_upc = the usual one (same as upc), e.g. a survey whose silver is under its own upc and
+only its WFM survey under another upc.
 """
 import logging
 from functools import lru_cache
@@ -118,13 +120,12 @@ def set_silver_upc(df, location, name):
 # --- status match (udm_defect_reference.upc) ---------------------------------------------------------------------
 
 def name_map():
-    """{other name of an aliased survey (normalised): its upc}: wfm_upc, the silver folder name and the upc values
-    seen in its silver files."""
+    """{other name of an aliased survey (normalised): its upc}: the silver folder name and the upc values seen in its
+    silver files (not wfm_upc: see the module doc)."""
     out = {}
     for a in aliases():
-        for name in (a["wfm_upc"], a["silver_upc_folder"]):
-            if _upc(name) != a["upc"]:
-                out[_upc(name)] = a["upc"]
+        if _upc(a["silver_upc_folder"]) != a["upc"]:
+            out[_upc(a["silver_upc_folder"])] = a["upc"]
     out.update({k: v for k, v in _seen_names.items() if k != v})
     return out
 
