@@ -1,0 +1,98 @@
+"""UPC aliases (common/upc_alias.py): the KPIs of N/02017/04002/RJ from the silver folder
+UPC=N_02017_04002_RJ_N_02017_04003_GJ, with the survey_id of the WFM survey N/02017/04001/GJ."""
+import pandas as pd
+import pytest
+
+from ris_kpi import config
+from ris_kpi.common import upc_alias
+from ris_kpi.common.db_ids import survey_id_lookup
+from ris_kpi.common.silver import find_silver_files, load_silver
+from ris_kpi.common.surveys import output_dir
+from ris_kpi.ris_view.status import add_status, case_status
+
+RJ, GJ_WFM, FOLDER = "N/02017/04002/RJ", "N/02017/04001/GJ", "N_02017_04002_RJ_N_02017_04003_GJ"
+SURVEY = {"Zone": "B", "Phase": "1", "Cycle": "1", "UPC": RJ}
+ALIASES = ("zone,phase,cycle,upc,silver_upc_folder,wfm_upc\n"
+           f"B,1,1,{RJ},{FOLDER},{GJ_WFM}\nB,1.0,2,{RJ},UPC={FOLDER},{GJ_WFM}\n")
+CSV = "id,defect_id,upc,phase,cycle,detected_on\n7,d7,N/02017/04002/RJ_N/02017/04003/GJ,1,1,2026-01-01\n" \
+      "8,,N/02017/04002/RJ_N/02017/04003/GJ,1,1,2026-01-01\n"
+
+
+@pytest.fixture
+def aliased(tmp_path, monkeypatch):
+    path = tmp_path / "upc_aliases.csv"
+    path.write_text(ALIASES)
+    monkeypatch.setattr(config, "UPC_ALIAS_FILE", path)
+    silver = tmp_path / "silver"
+    for cycle in ("1", "2"):
+        folder = silver / f"Zone=B/Phase=1/Cycle={cycle}/UPC={FOLDER}/dlm_kpi_new"
+        folder.mkdir(parents=True)
+        (folder / "master_roughness_parent.csv").write_text(CSV.replace(",1,1,", f",1,{cycle},"))
+    other = silver / "Zone=B/Phase=1/Cycle=1/UPC=N_02017_04002_RJ/dlm_kpi_new"     # must not be read
+    other.mkdir(parents=True)
+    (other / "master_roughness_parent.csv").write_text(CSV)
+    return silver
+
+
+def test_aliases_read_and_found(aliased):
+    a = upc_alias.find("B", "1.0", "2", "n_02017_04002_rj")
+    assert a["silver_upc_folder"] == FOLDER and a["wfm_upc"] == GJ_WFM
+    assert upc_alias.find("B", "1", "3", RJ) is None and upc_alias.find("A", "1", "1", RJ) is None
+
+
+def test_no_alias_file_means_no_alias(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "UPC_ALIAS_FILE", tmp_path / "missing.csv")
+    assert upc_alias.aliases() == [] and upc_alias.name_map() == {}
+
+
+def test_silver_read_from_the_alias_folder_with_the_kpi_upc(aliased):
+    files = find_silver_files(aliased, "master_roughness_parent", SURVEY)
+    assert len(files) == 1 and f"UPC={FOLDER}" in str(files[0]) and "Cycle=1" in str(files[0])
+    df = load_silver(aliased, "master_roughness_parent", scope=SURVEY)
+    assert df["upc"].tolist() == [RJ, RJ] and df["cycle"].tolist() == ["1", "1"]
+    both = load_silver(aliased, "master_roughness_parent", scope=[SURVEY, {**SURVEY, "Cycle": "2"}])
+    assert sorted(both["cycle"]) == ["1", "1", "2", "2"] and set(both["upc"]) == {RJ}
+
+
+def test_output_folder_keeps_the_kpi_upc(aliased):
+    assert str(output_dir(SURVEY, "out")).replace("\\", "/").endswith("Zone=B/Phase=1/Cycle=1/UPC=N_02017_04002_RJ")
+
+
+def test_survey_id_from_the_wfm_upc(aliased):
+    wfm = pd.DataFrame({"id": ["gj11", "gj12", "rj11", "gj21"],
+                        "upc": [GJ_WFM, GJ_WFM, RJ, GJ_WFM], "survey_phase": ["1", "1", "1", "2"],
+                        "survey_cycle": ["1", "2", "1", "1"], "current_status": ["Survey Final Approved"] * 4})
+    out = survey_id_lookup(wfm)
+    got = {(u, p, c): s for u, p, c, s in zip(out["_upc"], out["_phase"], out["_cycle"], out["survey_id"])}
+    assert got[(RJ, "1", "1")] == "gj11"            # the WFM upc's id replaces RJ's own
+    assert got[(RJ, "1", "2")] == "gj12"
+    assert got[(GJ_WFM, "2", "1")] == "gj21"         # the WFM upc itself is unchanged
+    assert (RJ, "2", "1") not in got                 # phase 2 is not aliased
+
+
+def test_survey_id_empty_when_the_wfm_upc_is_not_approved(aliased):
+    wfm = pd.DataFrame({"id": ["rj11"], "upc": [RJ], "survey_phase": ["1"], "survey_cycle": ["1"],
+                        "current_status": ["Survey Final Approved"]})
+    out = survey_id_lookup(wfm)
+    assert out[(out["_upc"] == RJ) & (out["_cycle"] == "1")].empty   # RJ's own id is not used
+
+
+@pytest.mark.parametrize("ref_upc", [GJ_WFM, RJ, "N_02017_04002_RJ_N_02017_04003_GJ",
+                                     "N/02017/04002/RJ_N/02017/04003/GJ"])
+def test_status_matches_references_filed_under_any_name(aliased, ref_upc):
+    silver = load_silver(aliased, "master_roughness_parent", scope=SURVEY)
+    ref = pd.DataFrame({"id": ["r7"], "defect_collection": ["roughness_parent"], "defect_id": ["d7"],
+                        "upc": [ref_upc]})
+    cases = case_status(pd.DataFrame({"defect_reference_id": ["r7"], "current_status": ["CLOSED"]}))
+    out = add_status(silver, "roughness_parent", ref, cases, silver_key="defect_id")
+    assert out["defect_reference_id"].tolist()[0] == "r7" and out["final_status"].tolist() == ["Closed", "Open"]
+    assert out["upc"].tolist() == [RJ, RJ]
+
+
+def test_other_upcs_untouched(aliased):
+    ref = pd.DataFrame({"id": ["r7"], "defect_collection": ["roughness_parent"], "defect_id": ["d7"],
+                        "upc": ["N/99999/00001/XX"]})
+    silver = pd.DataFrame({"id": ["7"], "defect_id": ["d7"], "upc": [RJ]})
+    cases = case_status(pd.DataFrame({"defect_reference_id": ["r7"], "current_status": ["CLOSED"]}))
+    out = add_status(silver, "roughness_parent", ref, cases, silver_key="defect_id")
+    assert out["final_status"].tolist() == ["Open"]   # another UPC's reference does not match
