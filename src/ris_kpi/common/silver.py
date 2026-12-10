@@ -20,7 +20,7 @@ from pathlib import Path, PurePosixPath
 import pandas as pd
 
 from ris_kpi import config
-from ris_kpi.common import s3, upc_alias
+from ris_kpi.common import detected_on, s3, upc_alias
 from ris_kpi.common.io import local_file
 from ris_kpi.common.keys import filter_upcs, to_str_id, upc_slash
 
@@ -226,6 +226,7 @@ def load_silver(root, name, columns=None, keep_upcs=(), scope=None):
     frames = []
     for location in files:
         df = upc_alias.set_silver_upc(_read(location, columns), location, name)
+        df = detected_on.fill_empty(df, location, name)
         log.info("Loaded %-30s rows: %9s  (%s)", name, f"{len(df):,}", str(location)[len(str(root)):].lstrip("/\\"))
         frames.append((location, df))
     all_cols = set().union(*(df.columns for _, df in frames))

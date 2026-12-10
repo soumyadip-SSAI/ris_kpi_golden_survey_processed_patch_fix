@@ -147,6 +147,12 @@ RAVELLING_TABLE = "master_ravelling"
 # Silver tables a run may lack completely: new-format surveys (deliverables D1-D4) have no ravelling, so with only
 # such surveys in the run there is no master_ravelling file at all. Read as an empty table (logged), not an error.
 OPTIONAL_SILVER_TABLES = [RAVELLING_TABLE]
+# FILL_EMPTY_DETECTED_ON (.env / environment; default True in this patch repo): silver rows with an empty detected_on
+# get the survey's one date, taken from these tables of the same survey folder; several dates -> error
+# (common/detected_on.py). False = left as they are.
+FILL_EMPTY_DETECTED_ON = env_bool("FILL_EMPTY_DETECTED_ON", True)
+SURVEY_DATE_TABLES = [*ROUGHNESS_TABLES.values(), *RUTTING_TABLES.values(), *CRACKING_TABLES.values(), POTHOLE_TABLE,
+                      RAVELLING_TABLE]
 # Rows used for the CA values ('As per CA'); 10m rows with this threshold_name only are dropped ('As per IRC')
 CA_THRESHOLD_NAME = "As per CA"
 IRC_ONLY_THRESHOLD = "As per IRC"

@@ -23,6 +23,10 @@ def every_silver_folder(monkeypatch):
     from ris_kpi.common import upc_alias
     monkeypatch.setattr(config, "UPC_ALIAS_FILE", config.ROOT_DIR / "no_upc_aliases_in_tests.csv")
     monkeypatch.setattr(upc_alias, "_seen_names", {})
+    # nor on FILL_EMPTY_DETECTED_ON in the repository's .env (test_detected_on.py sets it)
+    from ris_kpi.common import detected_on
+    monkeypatch.setattr(config, "FILL_EMPTY_DETECTED_ON", False)
+    monkeypatch.setattr(detected_on, "_dates", {})
 
 
 class FakeS3:

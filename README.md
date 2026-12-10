@@ -136,6 +136,18 @@ B,1,2,N/02017/04002/RJ,N_02017_04002_RJ_N_02017_04003_GJ,N/02017/04001/GJ
 
 An empty `silver_upc_folder` or `wfm_upc` means the usual one. Every alias is logged at the start of the run, along with the `upc` values that were replaced in the Silver files.
 
+### Empty `detected_on` in Silver (`FILL_EMPTY_DETECTED_ON`)
+
+One survey is `upc + phase + cycle + detected_on`, so a Silver table whose `detected_on` is empty splits the survey in two, and the joins fail. `FILL_EMPTY_DETECTED_ON` (default `True` in this patch repo; set it to `False` in `.env` or the environment to turn it off) fixes this per survey folder. It gathers the `detected_on` values of every Silver table the run uses (`config.SURVEY_DATE_TABLES`) in the same `Zone=/Phase=/Cycle=/UPC=` folder, then:
+
+| The survey's tables hold | Rows with an empty `detected_on` |
+|---|---|
+| Exactly one date | Get that date (logged as a warning, with the counts) |
+| Several dates | The run stops: it isn't known which date they belong to |
+| No date at all | Stay empty (logged) |
+
+Rows that already have a date are never changed. First use: N/02017/04002/RJ P1 C2. In its Silver tables, `detected_on` is empty everywhere except `master_pothole` (`2026-01-28`).
+
 **Permissions.** AWS access comes from boto3's usual chain: the EC2 instance role, or `aws configure` locally. No credentials are stored in the repo. The role needs:
 - **`DHMS/NSV/Silver/`:** `s3:GetObject` and **`s3:ListBucket`**, to find the survey's files.
 - **`DHMS/NSV/Gold/Processed_surveys/`:** `s3:GetObject`, `s3:PutObject` (output files, logs).
@@ -343,7 +355,8 @@ Unit tests (`pytest`) use an in-memory S3 stand-in and need no AWS access.
 │   ├── config.py               # all settings (S3 locations at the top)
 │   ├── common/                 # surveys.py (one survey: folders, run, save), silver.py (survey list, silver files),
 │   │                           # storage.py (<folder>/<table>.csv), run_log.py (log per survey), io.py, s3.py,
-│   │                           # db_tables.py, db_ids.py, keys.py, logging.py, upc_alias.py (upc_aliases.csv)
+│   │                           # db_tables.py, db_ids.py, keys.py, logging.py, upc_alias.py (upc_aliases.csv),
+│   │                           # detected_on.py (FILL_EMPTY_DETECTED_ON)
 │   ├── ris_view/
 │   │   ├── pipeline.py         # scenario 1 / 2, runs the three steps (INSERT / UPDATE)
 │   │   ├── incremental.py      # INSERT / UPDATE of a saved table
