@@ -146,6 +146,18 @@ One survey is `upc + phase + cycle + detected_on`, so a Silver table whose `dete
 | Several dates | The run stops: it isn't known which date they belong to |
 | No date at all | Stay empty (logged) |
 
+**A date given per survey (`detected_on_fill.csv`, `DETECTED_ON_FILL_FILE`).** Some surveys have no date in any Silver table, so nothing can be derived. For those, list the date (`upc` = the KPI upc, as in `upc_to_run.csv`):
+
+```
+zone,phase,cycle,upc,detected_on
+B,1,1,N/02017/04002/RJ,2025-01-17
+```
+
+How a listed date is used:
+- **Priority:** it is used first, even with `FILL_EMPTY_DETECTED_ON=False`.
+- **Conflict:** if the survey's Silver tables already hold a different date, the run stops rather than splitting the survey.
+- **Logging:** it is logged at the start of the run, and again for every table filled.
+
 Rows that already have a date are never changed. First use: N/02017/04002/RJ P1 C2. In its Silver tables, `detected_on` is empty everywhere except `master_pothole` (`2026-01-28`).
 
 **Permissions.** AWS access comes from boto3's usual chain: the EC2 instance role, or `aws configure` locally. No credentials are stored in the repo. The role needs:
@@ -356,7 +368,7 @@ Unit tests (`pytest`) use an in-memory S3 stand-in and need no AWS access.
 │   ├── common/                 # surveys.py (one survey: folders, run, save), silver.py (survey list, silver files),
 │   │                           # storage.py (<folder>/<table>.csv), run_log.py (log per survey), io.py, s3.py,
 │   │                           # db_tables.py, db_ids.py, keys.py, logging.py, upc_alias.py (upc_aliases.csv),
-│   │                           # detected_on.py (FILL_EMPTY_DETECTED_ON)
+│   │                           # detected_on.py (FILL_EMPTY_DETECTED_ON, detected_on_fill.csv)
 │   ├── ris_view/
 │   │   ├── pipeline.py         # scenario 1 / 2, runs the three steps (INSERT / UPDATE)
 │   │   ├── incremental.py      # INSERT / UPDATE of a saved table

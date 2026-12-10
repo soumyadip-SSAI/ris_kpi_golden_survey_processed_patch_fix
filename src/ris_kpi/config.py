@@ -151,6 +151,9 @@ OPTIONAL_SILVER_TABLES = [RAVELLING_TABLE]
 # get the survey's one date, taken from these tables of the same survey folder; several dates -> error
 # (common/detected_on.py). False = left as they are.
 FILL_EMPTY_DETECTED_ON = env_bool("FILL_EMPTY_DETECTED_ON", True)
+# DETECTED_ON_FILL_FILE: a date per survey for its empty silver detected_on (zone, phase, cycle, upc, detected_on);
+# used first, also when the silver has no date at all (common/detected_on.py; no file = none)
+DETECTED_ON_FILL_FILE = ROOT_DIR / (os.getenv("DETECTED_ON_FILL_FILE") or "detected_on_fill.csv").strip()
 SURVEY_DATE_TABLES = [*ROUGHNESS_TABLES.values(), *RUTTING_TABLES.values(), *CRACKING_TABLES.values(), POTHOLE_TABLE,
                       RAVELLING_TABLE]
 # Rows used for the CA values ('As per CA'); 10m rows with this threshold_name only are dropped ('As per IRC')

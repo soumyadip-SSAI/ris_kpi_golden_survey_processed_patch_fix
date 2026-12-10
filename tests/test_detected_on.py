@@ -65,3 +65,59 @@ def test_on_s3(fake_s3, monkeypatch):
     fake_s3.put(f"{base}/master_roughness_parent.csv", "id,upc,phase,cycle,detected_on\n1,N/1,1,2,\n")
     fake_s3.put(f"{base}/master_pothole.csv", "id,upc,phase,cycle,detected_on\n1,N/1,1,2,2026-01-28\n")
     assert load_silver(root, "master_roughness_parent", scope=SURVEY)["detected_on"].tolist() == ["2026-01-28"]
+
+
+# --- a date given per survey (detected_on_fill.csv) ---------------------------------------------------------------
+
+def _given(tmp_path, monkeypatch, rows):
+    path = tmp_path / "detected_on_fill.csv"
+    path.write_text("zone,phase,cycle,upc,detected_on\n" + "".join(f"{r}\n" for r in rows))
+    monkeypatch.setattr(config, "DETECTED_ON_FILL_FILE", path)
+
+
+def test_given_date_when_silver_has_none(tmp_path, monkeypatch):
+    _write(tmp_path, "1", "master_roughness_parent", [None, ""])
+    _write(tmp_path, "1", "master_pothole", [None])
+    _write(tmp_path, "2", "master_roughness_parent", [None])         # other survey: not listed
+    _given(tmp_path, monkeypatch, ["B,1.0,1,N_1,2025-01-17"])
+    assert load_silver(tmp_path, "master_roughness_parent", scope=OTHER)["detected_on"].tolist() == ["2025-01-17"] * 2
+    assert load_silver(tmp_path, "master_pothole", scope=OTHER)["detected_on"].tolist() == ["2025-01-17"]
+    assert load_silver(tmp_path, "master_roughness_parent", scope=SURVEY)["detected_on"].isna().all()
+
+
+def test_given_date_used_even_with_the_setting_off(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "FILL_EMPTY_DETECTED_ON", False)
+    _write(tmp_path, "1", "master_roughness_parent", [None])
+    _given(tmp_path, monkeypatch, ["B,1,1,N/1,2025-01-17"])
+    assert load_silver(tmp_path, "master_roughness_parent", scope=OTHER)["detected_on"].tolist() == ["2025-01-17"]
+
+
+def test_given_date_conflicting_with_silver_stops(silver, monkeypatch):
+    _given(silver, monkeypatch, ["B,1,2,N/1,2025-01-17"])              # silver of cycle 2 has 2026-01-28
+    with pytest.raises(ValueError, match="two dates in one survey"):
+        load_silver(silver, "master_roughness_parent", scope=SURVEY)
+
+
+def test_given_date_same_as_silver_is_fine(silver, monkeypatch):
+    _given(silver, monkeypatch, ["B,1,2,N/1,2026-01-28"])
+    assert load_silver(silver, "master_roughness_parent", scope=SURVEY)["detected_on"].tolist() == ["2026-01-28"] * 3
+
+
+def test_given_date_for_an_aliased_survey(tmp_path, monkeypatch):
+    alias = tmp_path / "upc_aliases.csv"
+    alias.write_text("zone,phase,cycle,upc,silver_upc_folder,wfm_upc\nB,1,1,N/9,N_9_N_8,N/7\n")
+    monkeypatch.setattr(config, "UPC_ALIAS_FILE", alias)
+    folder = tmp_path / "Zone=B/Phase=1/Cycle=1/UPC=N_9_N_8/dlm_kpi_new"
+    folder.mkdir(parents=True)
+    pd.DataFrame({"id": ["1"], "upc": ["x"], "phase": ["1"], "cycle": ["1"], "detected_on": [None]}).to_parquet(
+        folder / "master_roughness_parent.parquet")
+    _given(tmp_path, monkeypatch, ["B,1,1,N/9,2025-01-17"])
+    df = load_silver(tmp_path, "master_roughness_parent", scope={"Zone": "B", "Phase": "1", "Cycle": "1", "UPC": "N/9"})
+    assert df["detected_on"].tolist() == ["2025-01-17"] and df["upc"].tolist() == ["N/9"]
+
+
+def test_bad_given_date_is_an_error(tmp_path, monkeypatch):
+    _write(tmp_path, "1", "master_roughness_parent", [None])
+    _given(tmp_path, monkeypatch, ["B,1,1,N/1,17-01-2025"])
+    with pytest.raises(ValueError, match="yyyy-mm-dd"):
+        load_silver(tmp_path, "master_roughness_parent", scope=OTHER)

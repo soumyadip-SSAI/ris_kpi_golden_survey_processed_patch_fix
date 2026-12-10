@@ -27,6 +27,7 @@ def every_silver_folder(monkeypatch):
     from ris_kpi.common import detected_on
     monkeypatch.setattr(config, "FILL_EMPTY_DETECTED_ON", False)
     monkeypatch.setattr(detected_on, "_dates", {})
+    monkeypatch.setattr(config, "DETECTED_ON_FILL_FILE", config.ROOT_DIR / "no_detected_on_fill_in_tests.csv")
 
 
 class FakeS3:
