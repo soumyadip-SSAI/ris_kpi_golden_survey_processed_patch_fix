@@ -139,6 +139,15 @@ The last row is a WFM-only alias: the Silver data is in the survey's own folder 
 
 An empty `silver_upc_folder` or `wfm_upc` means the usual one. Every alias is logged at the start of the run, along with the `upc` values that were replaced in the Silver files.
 
+**`master_upc` (optional 7th column): `upc_id` from another UPC.** For a survey whose UPC is not in `master_upc_project`, `master_upc` names the UPC whose `master_upc_project` row gives its `upc_id`, `upc_length_km` and `upc_lane_length_km`. The KPI rows keep the survey's own `upc`:
+
+```
+zone,phase,cycle,upc,silver_upc_folder,wfm_upc,master_upc
+A,2,1,N/03008/05001/HR,,N/02001/19005/DL,N/02001/19005/DL
+```
+
+Here Silver is read from `UPC=N_03008_05001_HR`, `survey_id` comes from the WFM row of `N/02001/19005/DL` P2C1, and `upc_id` plus the lengths come from the `master_upc_project` row of `N/02001/19005/DL`. The rows in `ris_view_kpi` / `ris_trends_kpi` and the Gold folder stay `N/03008/05001/HR`. This works by copying `master_upc`'s row under the survey's `upc` each time `master_upc_project` is loaded; the run log says so (`master_upc_project: N/03008/05001/HR takes the row of N/02001/19005/DL`). If the survey's `upc` has its own row, that row is replaced. An empty `master_upc`, or a file without the column, means the usual one.
+
 ### Empty `detected_on` in Silver (`FILL_EMPTY_DETECTED_ON`)
 
 One survey is `upc + phase + cycle + detected_on`, so a Silver table whose `detected_on` is empty splits the survey in two, and the joins fail. `FILL_EMPTY_DETECTED_ON` (default `True` in this patch repo; set it to `False` in `.env` or the environment to turn it off) fixes this per survey folder. It gathers the `detected_on` values of every Silver table the run uses (`config.SURVEY_DATE_TABLES`) in the same `Zone=/Phase=/Cycle=/UPC=` folder, then:

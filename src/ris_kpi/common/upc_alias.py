@@ -1,19 +1,22 @@
 """Surveys whose silver folder and / or WFM survey are filed under another UPC name than the one the KPIs are written
 for (config.UPC_ALIAS_FILE, upc_aliases.csv in the project root; no file = no aliases):
 
-    zone,phase,cycle,upc,silver_upc_folder,wfm_upc
-    B,1,1,N/02017/04002/RJ,N_02017_04002_RJ_N_02017_04003_GJ,N/02017/04001/GJ
+    zone,phase,cycle,upc,silver_upc_folder,wfm_upc,master_upc
+    B,1,1,N/02017/04002/RJ,N_02017_04002_RJ_N_02017_04003_GJ,N/02017/04001/GJ,
+    A,2,1,N/03008/05001/HR,,N/02001/19005/DL,N/02001/19005/DL
 
 The survey is listed in upc_to_run.csv under `upc` (N/02017/04002/RJ,1,1,B). Then:
   silver      read from <silver>/Zone=B/Phase=1/Cycle=1/UPC=<silver_upc_folder>/ instead of UPC=N_02017_04002_RJ;
               the upc column of every row read there is set to `upc` (whatever the files hold), so every KPI table
               and the output folder carry `upc`
-  upc_id      master_upc_project.id of `upc` (as for any survey)
+  upc_id      master_upc_project.id of `upc` (as for any survey), or, when master_upc is filled, of master_upc: its
+              master_upc_project row is copied under `upc` (id, length_km, lane_length_km), so upc_id and the UPC
+              lengths come from master_upc while every KPI row keeps `upc` (apply_to_master, on every load)
   survey_id   wfm_survey_schedule.id of `wfm_upc` + phase + cycle, 'Survey Final Approved' (instead of `upc`'s)
   status      udm_defect_reference rows filed under a silver-side name of the survey (upc, the silver folder name and
               the upc values found in its silver files) count as `upc` when the statuses are matched. wfm_upc is not
               used here: the references come from the silver data, and wfm_upc can be another real project
-Empty silver_upc_folder / wfm_upc = the usual one (same as upc), e.g. a survey whose silver is under its own upc and
+Empty silver_upc_folder / wfm_upc / master_upc (column optional) = the usual one (same as upc), e.g. a survey whose silver is under its own upc and
 only its WFM survey under another upc.
 """
 import logging
@@ -27,6 +30,7 @@ from ris_kpi import config
 log = logging.getLogger(__name__)
 
 COLUMNS = ["zone", "phase", "cycle", "upc", "silver_upc_folder", "wfm_upc"]
+OPTIONAL_COLUMNS = ["master_upc"]
 
 # upc values found in the silver files of an aliased folder: {normalised name: upc}, filled while reading silver
 _seen_names = {}
@@ -52,19 +56,22 @@ def _read(path):
     missing = [c for c in COLUMNS if c not in df.columns]
     if missing:
         raise ValueError(f"{path}: missing column(s) {missing} (needed: {', '.join(COLUMNS)})")
+    for c in OPTIONAL_COLUMNS:
+        if c not in df.columns:
+            df[c] = ""
     rows = []
-    for r in df[COLUMNS].itertuples(index=False):
-        zone, phase, cycle, upc, folder, wfm = (str(v).strip() for v in r)
+    for r in df[COLUMNS + OPTIONAL_COLUMNS].itertuples(index=False):
+        zone, phase, cycle, upc, folder, wfm, master = (str(v).strip() for v in r)
         if not any((zone, phase, cycle, upc)):
             continue
         if not all((zone, phase, cycle, upc)):
             raise ValueError(f"{path}: every alias needs zone, phase, cycle and upc: {list(r)}")
         rows.append({"zone": zone, "phase": _id(phase), "cycle": _id(cycle), "upc": _upc(upc),
                      "silver_upc_folder": folder.replace("UPC=", "").replace("/", "_") or upc.replace("/", "_"),
-                     "wfm_upc": _upc(wfm) or _upc(upc)})
+                     "wfm_upc": _upc(wfm) or _upc(upc), "master_upc": _upc(master) or _upc(upc)})
     log.info("UPC aliases (%s): %s", path.name, "; ".join(
         f"{a['upc']} P{a['phase']} C{a['cycle']} Zone {a['zone']}: silver UPC={a['silver_upc_folder']}, "
-        f"WFM {a['wfm_upc']}" for a in rows) or "none")
+        f"WFM {a['wfm_upc']}, master {a['master_upc']}" for a in rows) or "none")
     return tuple(rows)
 
 
@@ -157,3 +164,35 @@ def apply_to_survey_lookup(lookup):
                      f"; its own id {lookup.loc[own, 'survey_id'].iloc[0]} not used" if own.any() else "")
         lookup = pd.concat([lookup[~own.to_numpy()], source.assign(_upc=a["upc"])], ignore_index=True)
     return lookup
+
+
+# --- upc_id + UPC lengths (master_upc_project) -------------------------------------------------------------------
+
+def apply_to_master(master):
+    """master_upc_project with, for every alias with another master_upc, a copy of master_upc's row under the alias
+    upc (id, length_km, lane_length_km unchanged): the UPC filter, upc_id and the UPC lengths then find the survey
+    under its own upc. A row the alias upc already has is replaced. Other rows untouched."""
+    targets = {}
+    for a in aliases():
+        if a["master_upc"] != a["upc"]:
+            targets.setdefault(a["upc"], a["master_upc"])
+    if not targets or "upc" not in master.columns:
+        return master
+    norm = master["upc"].map(_upc)
+    copies = []
+    for upc, source in targets.items():
+        rows = master[norm == source]
+        if len(rows) != 1:
+            log.warning("master_upc_project: %s row(s) for master_upc %s (alias of %s): upc_id not taken from it",
+                        len(rows), source, upc)
+            continue
+        own = int((norm == upc).sum())
+        copies.append(rows.assign(upc=upc))
+        log.info("master_upc_project: %s takes the row of %s (alias): id %s, length_km %s, lane_length_km %s%s",
+                 upc, source, rows["id"].iloc[0], rows["length_km"].iloc[0] if "length_km" in rows else "-",
+                 rows["lane_length_km"].iloc[0] if "lane_length_km" in rows else "-",
+                 f"; its own {own} row(s) not used" if own else "")
+    if not copies:
+        return master
+    replaced = norm.isin({c["upc"].iloc[0] for c in copies})
+    return pd.concat([master[~replaced.to_numpy()], *copies], ignore_index=True)

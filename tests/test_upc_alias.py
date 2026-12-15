@@ -125,3 +125,57 @@ def test_wfm_only_alias(tmp_path, monkeypatch):
     out = survey_id_lookup(wfm)
     got = {(u, c): s for u, c, s in zip(out["_upc"], out["_cycle"], out["survey_id"])}
     assert got[("N/05012/04004/PB", "1")] == "w1" and got[("N/05012/04004/PB", "2")] == "w2"
+
+
+MASTER_ALIASES = ("zone,phase,cycle,upc,silver_upc_folder,wfm_upc,master_upc\n"
+                  "A,2,1,N/03008/05001/HR,,N/02001/19005/DL,N/02001/19005/DL\n"
+                  "A,2,2,N/05012/01018/PB,,N/05012/01005/PB,n_05012_01005_pb\n")
+MASTER = pd.DataFrame({"id": ["dl", "pb", "x"], "upc": ["N/02001/19005/DL", "N/05012/01005/PB", "N/01001/01001/XX"],
+                       "length_km": ["10.5", "20", "1"], "lane_length_km": ["42", "80", "4"]})
+
+
+@pytest.fixture
+def master_aliased(tmp_path, monkeypatch):
+    path = tmp_path / "upc_aliases.csv"
+    path.write_text(MASTER_ALIASES)
+    monkeypatch.setattr(config, "UPC_ALIAS_FILE", path)
+    return tmp_path
+
+
+def test_master_upc_read(master_aliased):
+    a = upc_alias.find("A", "2", "1", "N/03008/05001/HR")
+    assert a["master_upc"] == "N/02001/19005/DL" and a["silver_upc_folder"] == "N_03008_05001_HR"
+    assert upc_alias.find("A", "2", "2", "N/05012/01018/PB")["master_upc"] == "N/05012/01005/PB"
+
+
+def test_master_row_copied_under_the_survey_upc(master_aliased):
+    out = upc_alias.apply_to_master(MASTER)
+    got = out.set_index("upc")
+    assert got.loc["N/03008/05001/HR", "id"] == "dl" and got.loc["N/03008/05001/HR", "lane_length_km"] == "42"
+    assert got.loc["N/05012/01018/PB", "id"] == "pb" and got.loc["N/05012/01018/PB", "length_km"] == "20"
+    # the source rows stay, others untouched
+    assert got.loc["N/02001/19005/DL", "id"] == "dl" and got.loc["N/01001/01001/XX", "id"] == "x"
+    assert len(out) == 5
+
+
+def test_master_upc_through_load_db_tables_and_upc_id(master_aliased, tmp_path):
+    from ris_kpi.common.db_ids import upc_lookup
+    from ris_kpi.common.db_tables import load_db_tables
+    db = tmp_path / "db"
+    db.mkdir()
+    MASTER.to_csv(db / "master_upc_project.csv", index=False)
+    master = load_db_tables(db, ["master_upc_project"])["master_upc_project"]
+    lk = upc_lookup(master, "upc_id").set_index("upc")["upc_id"]
+    assert lk["N/03008/05001/HR"] == "dl" and lk["N/05012/01018/PB"] == "pb"
+
+
+def test_master_upc_missing_source_leaves_master_alone(tmp_path, monkeypatch):
+    path = tmp_path / "upc_aliases.csv"
+    path.write_text("zone,phase,cycle,upc,silver_upc_folder,wfm_upc,master_upc\nA,1,1,N/01007/04002/DL,,,N/09999/09999/ZZ\n")
+    monkeypatch.setattr(config, "UPC_ALIAS_FILE", path)
+    assert upc_alias.apply_to_master(MASTER).equals(MASTER)
+
+
+def test_six_column_file_still_read(aliased):
+    assert upc_alias.find("B", "1", "1", RJ)["master_upc"] == RJ
+    assert upc_alias.apply_to_master(MASTER).equals(MASTER)
